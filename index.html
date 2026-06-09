@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<title>Poepeklets!</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* Custom hand cursor everywhere */
+* { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><text y='26' font-size='26'>🍑</text></svg>") 4 4, auto; }
+.cell.active, .start-btn, .grid-btn, .back-btn, button { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><text y='26' font-size='26'>👋</text></svg>") 4 4, pointer; }
+
+#root { font-family: var(--font-sans, sans-serif); display: flex; flex-direction: column; align-items: center; padding: 16px 8px 24px; min-height: 520px; }
+#screen-start, #screen-game, #screen-win, #screen-lose { width: 100%; display: flex; flex-direction: column; align-items: center; }
+
+/* 🌟 START SCREEN 🌟 */
+#screen-start {
+  padding: 32px 16px 40px;
+  gap: 0;
+}
+.game-title {
+  font-size: 36px; font-weight: 800;
+  letter-spacing: -1px; margin-bottom: 4px;
+  background: linear-gradient(135deg, #f9c74f 0%, #f3722c 60%, #f94144 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+  text-align: center;
+  animation: titlePulse 2.5s ease-in-out infinite;
+}
+@keyframes titlePulse {
+  0%,100% { filter: brightness(1); }
+  50% { filter: brightness(1.15); }
+}
+.game-sub { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 28px; text-align: center; }
+
+.grid-section-label {
+  font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--color-text-secondary); margin-bottom: 14px;
+}
+
+.grid-options { display: flex; gap: 14px; margin-bottom: 28px; flex-wrap: wrap; justify-content: center; }
+.grid-btn {
+  width: 104px; padding: 18px 0 14px; border-radius: 14px;
+  border: 2px solid var(--color-border-secondary);
+  background: var(--color-background-primary);
+  color: var(--color-text-primary); font-size: 15px; font-weight: 600;
+  cursor: pointer; transition: transform 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  position: relative; overflow: hidden;
+}
+.grid-btn::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(135deg, rgba(249,199,79,0.08), rgba(249,65,68,0.05));
+  opacity: 0; transition: opacity 0.2s;
+}
+.grid-btn:hover { transform: translateY(-2px); border-color: rgba(249,199,79,0.5); box-shadow: 0 6px 20px rgba(249,199,79,0.15); }
+.grid-btn:hover::before { opacity: 1; }
+.grid-btn.selected {
+  border: 2.5px solid #f9c74f;
+  box-shadow: 0 0 0 4px rgba(249,199,79,0.22), 0 6px 24px rgba(249,199,79,0.2);
+  transform: translateY(-2px);
+}
+.grid-btn.selected::before { opacity: 1; }
+.grid-btn .grid-icon { font-size: 22px; line-height: 1; }
+.grid-btn .grid-size { font-size: 15px; font-weight: 700; }
+.grid-btn .grid-label { font-size: 10px; color: var(--color-text-secondary); font-weight: 500; letter-spacing: 0.5px; }
+
+.start-btn {
+  padding: 13px 44px; border-radius: 12px;
+  background: linear-gradient(135deg, #f9c74f, #f3722c);
+  color: #fff; border: none; font-size: 15px; font-weight: 700;
+  cursor: pointer; letter-spacing: 0.3px;
+  transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+  box-shadow: 0 4px 20px rgba(243,114,44,0.35);
+}
+.start-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(243,114,44,0.45); }
+.start-btn:active { transform: translateY(0px); }
+
+.hint-row { margin-top: 18px; font-size: 12px; color: var(--color-text-secondary); text-align: center; line-height: 1.9; }
+
+.back-btn { padding: 9px 24px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); border: 0.5px solid var(--color-border-secondary); color: var(--color-text-primary); font-size: 14px; cursor: pointer; margin-top: 6px; }
+.back-btn:hover { background: var(--color-background-tertiary); }
+
+/* 📊 HUD & GAME 📊 */
+#hud { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; width: 100%; max-width: 560px; justify-content: space-between; }
+.hud-stat { font-size: 12px; color: var(--color-text-secondary); text-align: center; }
+.hud-val { font-size: 19px; font-weight: 500; color: var(--color-text-primary); }
+#timer-wrap { flex: 1; height: 4px; background: var(--color-border-tertiary); border-radius: 2px; overflow: hidden; }
+#timer-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #f9c74f, #f3722c); transition: width linear; }
+#lives-row { display: flex; gap: 4px; justify-content: center; font-size: 18px; margin-top: 2px; }
+#board { position: relative; border-radius: 8px; overflow: hidden; background-position: center; background-size: cover; background-repeat: no-repeat; }
+#cells { position: absolute; inset: 0; display: grid; }
+.cell { position: relative; border: 0.5px solid rgba(0,0,0,0.1); cursor: default; overflow: hidden; }
+.cell-mask { position: absolute; inset: 0; background: #2a2a2e; transition: opacity 0.45s ease; pointer-events: none; }
+.cell.revealed .cell-mask { opacity: 0; }
+.cell.active { cursor: pointer; }
+.mole, .bomb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; user-select: none; animation: mpop 0.18s cubic-bezier(0.34,1.56,0.64,1); z-index: 2; }
+@keyframes mpop { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.hit-burst { animation: hburst 0.5s ease forwards; }
+@keyframes hburst { 0%{background:rgba(255,220,0,0)} 20%{background:rgba(255,220,0,0.55)} 100%{background:rgba(255,220,0,0)} }
+.miss-flash { animation: mflash 0.6s ease forwards; }
+@keyframes mflash { 0%{background:rgba(220,60,60,0)} 25%{background:rgba(220,60,60,0.55)} 100%{background:rgba(220,60,60,0)} }
+.bomb-flash { animation: bflash 0.55s ease forwards; }
+@keyframes bflash { 0%{background:rgba(220,60,60,0)} 15%{background:rgba(220,60,60,0.7)} 100%{background:rgba(220,60,60,0)} }
+.life-shake { animation: lshake 0.35s ease; }
+@keyframes lshake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 75%{transform:translateX(5px)} }
+.star { position: absolute; animation: starfly 0.55s ease forwards; pointer-events: none; z-index: 6; }
+@keyframes starfly { 0%{opacity:1;transform:translate(0,0) scale(1)} 100%{opacity:0;transform:var(--tx) scale(0.3)} }
+
+/* ❤️ HEART collectible ❤️ */
+.heart { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; user-select: none; animation: mpop 0.18s cubic-bezier(0.34,1.56,0.64,1); z-index: 2; }
+.heart-glow { animation: heartglow 0.7s ease forwards; }
+@keyframes heartglow { 0%{background:rgba(50,220,80,0)} 20%{background:rgba(50,220,80,0.55); box-shadow:inset 0 0 20px 8px rgba(50,220,80,0.5)} 100%{background:rgba(50,220,80,0)} }
+
+/* Flying heart to health bar */
+.flying-heart {
+  position: fixed; z-index: 9998; pointer-events: none;
+  font-size: 22px; line-height: 1;
+  animation: flyToBar 0.65s cubic-bezier(0.4,0,0.2,1) forwards;
+}
+@keyframes flyToBar {
+  0%   { opacity: 1; transform: scale(1.3); }
+  60%  { opacity: 1; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(0.4); }
+}
+/* Lives row pop when heart arrives */
+.lives-pop { animation: livesPop 0.35s cubic-bezier(0.34,1.56,0.64,1); }
+@keyframes livesPop { 0%,100%{transform:scale(1)} 50%{transform:scale(1.25)} }
+
+/* ✨ GOLDEN BOOTY ✨ */
+.mole-golden { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; user-select: none; animation: mpop 0.18s cubic-bezier(0.34,1.56,0.64,1); z-index: 2; filter: drop-shadow(0 0 6px gold); }
+.golden-glow { animation: goldenglow 0.8s ease forwards; }
+@keyframes goldenglow { 0%{background:rgba(255,200,0,0)} 15%{background:rgba(255,200,0,0.65); box-shadow:inset 0 0 24px 10px rgba(255,180,0,0.6)} 100%{background:rgba(255,200,0,0)} }
+@keyframes goldenPulse { from { filter: drop-shadow(0 0 4px gold); } to { filter: drop-shadow(0 0 14px #ffe000) brightness(1.2); } }
+.golden-star { position: absolute; animation: goldenstarfly 0.65s ease forwards; pointer-events: none; z-index: 6; }
+@keyframes goldenstarfly { 0%{opacity:1;transform:translate(0,0) scale(1.2)} 100%{opacity:0;transform:var(--tx) scale(0.2)} }
+
+/* 💥 SCREEN FLASH (bomb hit) 💥 */
+#screen-flash {
+  position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+  background: rgba(220, 30, 30, 0);
+  transition: none;
+}
+#screen-flash.boom {
+  animation: screenBoom 0.7s ease forwards;
+}
+@keyframes screenBoom {
+  0%   { background: rgba(220,30,30,0); }
+  12%  { background: rgba(220,30,30,0.65); box-shadow: inset 0 0 80px 40px rgba(255,0,0,0.5); }
+  100% { background: rgba(220,30,30,0); }
+}
+
+/* 🫨 SCREEN SHAKE (bomb hit) 🫨 */
+@keyframes screenShake {
+  0%   { transform: translate(0,0) rotate(0deg); }
+  10%  { transform: translate(-6px, -4px) rotate(-0.4deg); }
+  20%  { transform: translate(6px, 4px) rotate(0.4deg); }
+  30%  { transform: translate(-5px, 2px) rotate(-0.3deg); }
+  40%  { transform: translate(5px, -3px) rotate(0.3deg); }
+  50%  { transform: translate(-3px, 4px) rotate(-0.2deg); }
+  60%  { transform: translate(3px, -2px) rotate(0.2deg); }
+  75%  { transform: translate(-2px, 1px) rotate(-0.1deg); }
+  90%  { transform: translate(1px, -1px) rotate(0deg); }
+  100% { transform: translate(0,0) rotate(0deg); }
+}
+#root.shake { animation: screenShake 0.45s ease forwards; }
+
+/* 🎬 FADE TRANSITION 🎬 */
+#fade-overlay {
+  position: fixed; inset: 0; background: #111;
+  z-index: 1000; pointer-events: none;
+  opacity: 0; transition: opacity 0.38s ease;
+}
+#fade-overlay.fade-in  { opacity: 1; pointer-events: all; }
+#fade-overlay.fade-out { opacity: 0; }
+
+/* 🎴 RESULT CARDS 🎴 */
+.result-card { margin-top: 28px; padding: 28px 28px; border-radius: var(--border-radius-lg); border: 0.5px solid var(--color-border-tertiary); background: var(--color-background-primary); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; max-width: 320px; }
+.result-card.win-card { max-width: 640px; } /* Grotere max-width voor het winscherm vanwege de 600px foto */
+.result-card h2 { font-size: 22px; font-weight: 500; color: var(--color-text-primary); }
+.result-card p { font-size: 14px; color: var(--color-text-secondary); }
+#progress-txt { font-size: 12px; color: var(--color-text-secondary); margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<div id="screen-flash"></div>
+<div id="fade-overlay"></div>
+
+<div id="root">
+
+  <div id="screen-start">
+    <div class="game-title">Poepeklets!</div>
+    <div class="game-sub">klap de billen — vermijd de bommen!</div>
+    <div class="grid-section-label">kies rastergrootte</div>
+    <div class="grid-options">
+      <button class="grid-btn selected" data-g="5">
+        <span class="grid-icon">🍑</span>
+        <span class="grid-size">5×5</span>
+        <span class="grid-label">makkelijk</span>
+      </button>
+      <button class="grid-btn" data-g="7">
+        <span class="grid-icon">🍑🍑</span>
+        <span class="grid-size">7×7</span>
+        <span class="grid-label">gemiddeld</span>
+      </button>
+      <button class="grid-btn" data-g="10">
+        <span class="grid-icon">🍑🍑🍑</span>
+        <span class="grid-size">10×10</span>
+        <span class="grid-label">moeilijk</span>
+      </button>
+    </div>
+    <button class="start-btn" id="btn-start">speel!</button>
+    <div class="hint-row">🍑 klap billen &nbsp;·&nbsp; 💣 vermijd bommen &nbsp;·&nbsp; ❤️ 3 levens<br>✨ gouden bil = buurtegels omgedraaid &nbsp;·&nbsp; ❤️ helpt = leven terug<br>⚠️ als een bom verschijnt — er komt GEEN bil!</div>
+  </div>
+
+  <div id="screen-game" style="display:none">
+    <div class="game-title" style="margin-bottom:6px">Poepeklets!</div>
+    <div id="hud">
+      <div class="hud-stat">score<br><span class="hud-val" id="score-val">0</span></div>
+      <div id="timer-wrap"><div id="timer-bar"></div></div>
+      <div class="hud-stat">missen<br><span class="hud-val" id="miss-val">0</span></div>
+      <div class="hud-stat">levens<br><div id="lives-row">❤️❤️❤️</div></div>
+    </div>
+    <div id="board"><div id="cells"></div></div>
+    <div id="progress-txt"></div>
+  </div>
+
+  <div id="screen-win" style="display:none">
+    <div class="result-card win-card">
+      <div style="font-size:36px">🎉</div>
+      <h2>Afbeelding onthuld!</h2>
+      <p id="win-msg"></p>
+      <div id="win-board-wrap" style="margin:16px 0;border-radius:8px;overflow:hidden;width:600px;height:600px;"></div>
+      <button class="start-btn" id="btn-again">opnieuw spelen</button>
+      <button class="back-btn" id="btn-menu-win">terug naar menu</button>
+    </div>
+  </div>
+
+  <div id="screen-lose" style="display:none">
+    <div class="result-card">
+      <div style="font-size:36px">💥</div>
+      <h2>Game over!</h2>
+      <p id="lose-msg"></p>
+      <div id="lose-board-wrap" style="margin:12px 0;border-radius:8px;overflow:hidden;max-width:280px;width:100%"></div>
+      <button class="start-btn" id="btn-again-lose">opnieuw spelen</button>
+      <button class="back-btn" id="btn-menu-lose">terug naar menu</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const MOLE_MS_MIN = 800;
+  const MOLE_MS_MAX = 1200;
+  const TICK_MS     = 1200;
+  const BOARD_PX    = 520;
+  const MAX_LIVES   = 3;
+  const STARS       = ['✨','💥','👋'];
+
+  let gridSize = 5, score = 0, misses = 0, lives = MAX_LIVES;
+  let revealed = [], cellEls = [];
+  let activeMoleIdx  = -1;
+  let activeBombIdx  = -1;
+  let activeHeartIdx = -1;
+  let activeGoldenIdx = -1;
+  let moleTimer = null, bombTimer = null, heartTimer = null, goldenTimer = null, tickInterval = null;
+  let molesToNextBomb = nextBombThreshold();
+  let moleCount = 0;
+  let isBombTurn = false;
+  let molesSinceHeart = 0;
+  let molesForNextHeart = randInt(6, 8);
+  let molesSinceGolden = 0;
+  let molesForNextGolden = randInt(8, 12);
+  
+  // Track dynamically selected background image path
+  let randomBgImage = '';
+
+  const $ = id => document.getElementById(id);
+  const screens = { start: $('screen-start'), game: $('screen-game'), win: $('screen-win'), lose: $('screen-lose') };
+
+  function showScreen(name){ Object.keys(screens).forEach(k => screens[k].style.display = k===name?'flex':'none'); }
+  function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+  function nextBombThreshold(){ return randInt(3,5); }
+  function moleDuration(){ return randInt(MOLE_MS_MIN, MOLE_MS_MAX); }
+
+  // Generate a random padded file reference from fotos/01.jpg to fotos/23.jpg
+  function rollRandomImage(){
+    const fileNum = String(Math.floor(Math.random() * 23) + 1).padStart(2, '0');
+    randomBgImage = `fotos/${fileNum}.jpg`;
+  }
+
+  // 🎬 Fade transition helper 🎬
+  function fadeTransition(callback){
+    const overlay = $('fade-overlay');
+    overlay.classList.add('fade-in');
+    setTimeout(() => {
+      callback();
+      setTimeout(() => { overlay.classList.remove('fade-in'); }, 60);
+    }, 380);
+  }
+
+  document.querySelectorAll('.grid-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.grid-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      gridSize = parseInt(btn.dataset.g);
+    });
+  });
+
+  $('btn-start').addEventListener('click', () => fadeTransition(startGame));
+  $('btn-again').addEventListener('click', () => fadeTransition(startGame));
+  $('btn-again-lose').addEventListener('click', () => fadeTransition(startGame));
+  $('btn-menu-win').addEventListener('click', () => fadeTransition(() => showScreen('start')));
+  $('btn-menu-lose').addEventListener('click', () => fadeTransition(() => showScreen('start')));
+
+  function startGame(){
+    // Select a fresh background image for the session
+    rollRandomImage();
+
+    score = 0; misses = 0; lives = MAX_LIVES; moleCount = 0; isBombTurn = false;
+    molesToNextBomb = nextBombThreshold();
+    molesSinceHeart = 0; molesForNextHeart = randInt(6, 8);
+    molesSinceGolden = 0; molesForNextGolden = randInt(8, 12);
+    $('score-val').textContent = '0';
+    $('miss-val').textContent  = '0';
+    updateLivesUI();
+    clearInterval(tickInterval); clearTimeout(moleTimer); clearTimeout(bombTimer);
+    clearTimeout(heartTimer); clearTimeout(goldenTimer);
+    activeMoleIdx = -1; activeBombIdx = -1; activeHeartIdx = -1; activeGoldenIdx = -1;
+    buildBoard();
+    showScreen('game');
+    setTimeout(() => { spawnTurn(); tickInterval = setInterval(spawnTurn, TICK_MS); }, 500);
+  }
+
+  function buildBoard(){
+    const n = gridSize;
+    const cellPx = Math.floor(BOARD_PX / n);
+    const actual = cellPx * n;
+    const board = $('board');
+    
+    // Apply dynamically bundled background
+    board.style.backgroundImage = `url('${randomBgImage}')`;
+    board.style.width = actual+'px'; board.style.height = actual+'px';
+    
+    const cells = $('cells');
+    cells.style.gridTemplateColumns = `repeat(${n},1fr)`;
+    cells.style.gridTemplateRows    = `repeat(${n},1fr)`;
+    cells.innerHTML = ''; cellEls = [];
+    revealed = new Array(n*n).fill(false);
+    const moleFontPx = n<=5?cellPx*0.42:n<=7?cellPx*0.40:cellPx*0.42;
+    for(let i=0;i<n*n;i++){
+      const c = document.createElement('div');
+      c.className = 'cell';
+      c.style.fontSize = moleFontPx+'px';
+      const mask = document.createElement('div'); mask.className = 'cell-mask';
+      c.appendChild(mask);
+      c.addEventListener('click', () => onCellClick(i));
+      cells.appendChild(c); cellEls.push(c);
+    }
+    updateProgress();
+  }
+
+  function updateLivesUI(){
+    $('lives-row').textContent = '❤️'.repeat(lives) + '🖤'.repeat(MAX_LIVES - lives);
+  }
+
+  function updateProgress(){
+    const done = revealed.filter(Boolean).length;
+    const total = gridSize*gridSize;
+    $('progress-txt').textContent = `${done} / ${total} tegels onthuld`;
+  }
+
+  function spawnTurn(){
+    clearActive();
+    const pool = revealed.map((r,i)=>r?-1:i).filter(i=>i>=0);
+    if(!pool.length) return;
+
+    moleCount++;
+    molesSinceHeart++;
+    molesSinceGolden++;
+    const shouldBomb = (moleCount >= molesToNextBomb);
+
+    if(shouldBomb){
+      isBombTurn = true;
+      const bIdx = pool[Math.floor(Math.random()*pool.length)];
+      spawnBomb(bIdx);
+      moleCount = 0;
+      molesToNextBomb = nextBombThreshold();
+      return;
+    }
+
+    isBombTurn = false;
+
+    // Check golden booty — has priority over heart, both can't appear on same turn
+    const shouldGolden = (molesSinceGolden >= molesForNextGolden) && lives > 0;
+    if(shouldGolden){
+      molesSinceGolden = 0;
+      molesForNextGolden = randInt(8, 12);
+      const gIdx = pool[Math.floor(Math.random()*pool.length)];
+      spawnGolden(gIdx);
+      // Spawn 2 extra regular moles simultaneously so player can still miss golden
+      const extraPool = pool.filter(i => i !== gIdx);
+      for(let e = 0; e < Math.min(2, extraPool.length); e++){
+        const rIdx = extraPool.splice(Math.floor(Math.random()*extraPool.length), 1)[0];
+        spawnExtraMole(rIdx);
+      }
+      return;
+    }
+
+    // Check heart — only when health is not full
+    const shouldHeart = (molesSinceHeart >= molesForNextHeart) && lives < MAX_LIVES;
+    if(shouldHeart){
+      molesSinceHeart = 0;
+      molesForNextHeart = randInt(6, 8);
+      const hIdx = pool[Math.floor(Math.random()*pool.length)];
+      spawnHeart(hIdx);
+      return;
+    }
+
+    // Normal mole
+    const mIdx = pool[Math.floor(Math.random()*pool.length)];
+    spawnMole(mIdx);
+  }
+
+  function spawnHeart(idx){
+    activeHeartIdx = idx;
+    const cell = cellEls[idx];
+    cell.classList.add('active');
+    const el = document.createElement('div');
+    el.className = 'heart'; el.textContent = '❤️'; el.dataset.heart = '1';
+    cell.appendChild(el);
+    const dur = moleDuration();
+    setTimerBar(dur);
+    heartTimer = setTimeout(() => {
+      if(activeHeartIdx === idx){ clearHeart(); }
+    }, dur);
+  }
+
+  function spawnGolden(idx){
+    activeGoldenIdx = idx;
+    const cell = cellEls[idx];
+    cell.classList.add('active');
+    const el = document.createElement('div');
+    el.className = 'mole-golden'; el.textContent = '🍑'; el.dataset.golden = '1';
+    // golden shimmer pulse
+    el.style.animation = 'mpop 0.18s cubic-bezier(0.34,1.56,0.64,1), goldenPulse 0.6s ease-in-out 0.18s infinite alternate';
+    cell.appendChild(el);
+    const dur = moleDuration() + 200; // slightly more time for golden
+    setTimerBar(dur);
+    goldenTimer = setTimeout(() => {
+      if(activeGoldenIdx === idx){ clearGolden(); }
+    }, dur);
+  }
+
+  // Extra moles that appear alongside golden — they timeout and cause a miss like normal
+  const extraMoleTimers = [];
+  function spawnExtraMole(idx){
+    const cell = cellEls[idx];
+    cell.classList.add('active');
+    const el = document.createElement('div');
+    el.className = 'mole'; el.textContent = '🍑'; el.dataset.extraMole = idx;
+    cell.appendChild(el);
+    const dur = moleDuration();
+    const t = setTimeout(() => {
+      if(cell.querySelector(`[data-extra-mole="${idx}"]`)){
+        misses++; $('miss-val').textContent = misses; missFlash(idx);
+        cell.classList.remove('active');
+        const m = cell.querySelector(`[data-extra-mole="${idx}"]`); if(m) m.remove();
+      }
+    }, dur);
+    extraMoleTimers.push({idx, timer: t});
+  }
+
+  function clearHeart(){
+    if(activeHeartIdx < 0) return;
+    const cell = cellEls[activeHeartIdx];
+    cell.classList.remove('active');
+    const h = cell.querySelector('[data-heart]'); if(h) h.remove();
+    clearTimeout(heartTimer); activeHeartIdx = -1;
+  }
+
+  function clearGolden(){
+    if(activeGoldenIdx < 0) return;
+    const cell = cellEls[activeGoldenIdx];
+    cell.classList.remove('active');
+    const g = cell.querySelector('[data-golden]'); if(g) g.remove();
+    clearTimeout(goldenTimer); activeGoldenIdx = -1;
+  }
+
+  function getNeighborIndices(idx){
+    const n = gridSize;
+    const row = Math.floor(idx / n), col = idx % n;
+    const neighbors = [];
+    for(let dr = -1; dr <= 1; dr++){
+      for(let dc = -1; dc <= 1; dc++){
+        if(dr === 0 && dc === 0) continue;
+        const r = row + dr, c = col + dc;
+        if(r >= 0 && r < n && c >= 0 && c < n) neighbors.push(r*n+c);
+      }
+    }
+    return neighbors;
+  }
+
+  function revealNeighbors(idx){
+    const neighbors = getNeighborIndices(idx);
+    neighbors.forEach(ni => {
+      if(!revealed[ni]){
+        revealed[ni] = true;
+        cellEls[ni].classList.add('revealed');
+        // small burst on each neighbor with stagger
+        setTimeout(() => hitBurstSmall(ni), 80 + Math.random() * 120);
+      }
+    });
+  }
+
+  function hitBurstSmall(idx){
+    const fx = document.createElement('div'); fx.className = 'fx-layer golden-glow';
+    cellEls[idx].appendChild(fx); setTimeout(() => fx.remove(), 850);
+  }
+
+  function spawnMole(idx){
+    activeMoleIdx = idx;
+    const cell = cellEls[idx];
+    cell.classList.add('active');
+    const el = document.createElement('div');
+    el.className = 'mole'; el.textContent = '🍑'; el.dataset.mole='1';
+    cell.appendChild(el);
+    const dur = moleDuration();
+    setTimerBar(dur);
+    moleTimer = setTimeout(() => {
+      if(activeMoleIdx===idx){ misses++; $('miss-val').textContent=misses; missFlash(idx); clearMole(); }
+    }, dur);
+  }
+
+  function spawnBomb(idx){
+    activeBombIdx = idx;
+    const cell = cellEls[idx];
+    cell.classList.add('active');
+    const el = document.createElement('div');
+    el.className = 'bomb'; el.textContent = '💣'; el.dataset.bomb='1';
+    cell.appendChild(el);
+    const dur = moleDuration();
+    setTimerBar(dur);
+    bombTimer = setTimeout(() => {
+      if(activeBombIdx===idx){ clearBomb(); }
+    }, dur);
+  }
+
+  function clearMole(){
+    if(activeMoleIdx<0) return;
+    const cell = cellEls[activeMoleIdx];
+    cell.classList.remove('active');
+    const m = cell.querySelector('[data-mole]'); if(m) m.remove();
+    clearTimeout(moleTimer); activeMoleIdx=-1;
+  }
+
+  function clearBomb(){
+    if(activeBombIdx<0) return;
+    const cell = cellEls[activeBombIdx];
+    cell.classList.remove('active');
+    const b = cell.querySelector('[data-bomb]'); if(b) b.remove();
+    clearTimeout(bombTimer); activeBombIdx=-1;
+  }
+
+  function clearActive(){
+    clearMole(); clearBomb(); clearHeart(); clearGolden();
+    // clear any extra moles from golden turn
+    extraMoleTimers.forEach(({idx, timer}) => {
+      clearTimeout(timer);
+      const cell = cellEls[idx];
+      cell.classList.remove('active');
+      const m = cell.querySelector(`[data-extra-mole="${idx}"]`); if(m) m.remove();
+    });
+    extraMoleTimers.length = 0;
+  }
+
+  function setTimerBar(dur){
+    const bar = $('timer-bar');
+    bar.style.transition='none'; bar.style.width='100%';
+    requestAnimationFrame(()=>{ bar.style.transition=`width ${dur}ms linear`; bar.style.width='0%'; });
+  }
+
+  function triggerScreenFlash(){
+    const sf = $('screen-flash');
+    sf.classList.remove('boom');
+    void sf.offsetWidth; // reflow to restart animation
+    sf.classList.add('boom');
+    setTimeout(() => sf.classList.remove('boom'), 750);
+  }
+
+  function onCellClick(idx){
+    // Extra mole from golden turn
+    const extraEntry = extraMoleTimers.find(e => e.idx === idx);
+    if(extraEntry){
+      clearTimeout(extraEntry.timer);
+      extraMoleTimers.splice(extraMoleTimers.indexOf(extraEntry), 1);
+      const cell = cellEls[idx];
+      cell.classList.remove('active');
+      const m = cell.querySelector(`[data-extra-mole="${idx}"]`); if(m) m.remove();
+      revealed[idx] = true; cellEls[idx].classList.add('revealed');
+      hitBurst(idx); score += 10; $('score-val').textContent = score;
+      updateProgress();
+      if(revealed.every(Boolean)){ endGame(true); }
+      return;
+    }
+
+    if(idx === activeHeartIdx){
+      clearHeart();
+      flashCell(idx, 'heart-glow', 700);
+      if(lives < MAX_LIVES){
+        lives++;
+        animateHeartFly(idx, () => {
+          updateLivesUI();
+          const lr = $('lives-row');
+          lr.classList.remove('lives-pop');
+          void lr.offsetWidth;
+          lr.classList.add('lives-pop');
+        });
+      }
+      score += 5; $('score-val').textContent = score;
+      nextTurn();
+      return;
+    }
+
+    if(idx === activeGoldenIdx){
+      clearGolden();
+      // clear extra moles from this golden turn immediately without penalty
+      extraMoleTimers.forEach(({idx: ei, timer}) => {
+        clearTimeout(timer);
+        const cell = cellEls[ei];
+        cell.classList.remove('active');
+        const m = cell.querySelector(`[data-extra-mole="${ei}"]`); if(m) m.remove();
+      });
+      extraMoleTimers.length = 0;
+
+      revealed[idx] = true; cellEls[idx].classList.add('revealed');
+      // golden burst on the cell itself
+      const fxG = document.createElement('div'); fxG.className = 'fx-layer golden-glow';
+      cellEls[idx].appendChild(fxG); setTimeout(() => fxG.remove(), 850);
+      goldenStarBurst(idx);
+      // reveal all neighbors
+      revealNeighbors(idx);
+      score += 30; $('score-val').textContent = score;
+      updateProgress();
+      if(revealed.every(Boolean)){ endGame(true); return; }
+      nextTurn();
+      return;
+    }
+
+    if(idx === activeMoleIdx){
+      clearMole(); clearBomb();
+      revealed[idx] = true;
+      cellEls[idx].classList.add('revealed');
+      hitBurst(idx);
+      score += 10; $('score-val').textContent = score;
+      updateProgress();
+      if(revealed.every(Boolean)){ endGame(true); }
+    } else if(idx === activeBombIdx){
+      clearBomb(); clearMole();
+      bombFlash(idx);
+      triggerScreenFlash();
+      triggerScreenShake();
+      lives--;
+      updateLivesUI();
+      const lr = $('lives-row');
+      lr.classList.remove('life-shake');
+      void lr.offsetWidth;
+      lr.classList.add('life-shake');
+      if(lives <= 0){ setTimeout(() => endGame(false), 400); }
+    }
+  }
+
+  function nextTurn(){
+    clearInterval(tickInterval);
+    spawnTurn();
+    tickInterval = setInterval(spawnTurn, TICK_MS);
+  }
+
+  function triggerScreenShake(){
+    const root = $('root');
+    root.classList.remove('shake');
+    void root.offsetWidth;
+    root.classList.add('shake');
+    setTimeout(() => root.classList.remove('shake'), 480);
+  }
+
+  function animateHeartFly(fromIdx, onArrive){
+    const fromCell = cellEls[fromIdx];
+    const fromRect = fromCell.getBoundingClientRect();
+    const livesEl = $('lives-row');
+    const toRect = livesEl.getBoundingClientRect();
+
+    const fly = document.createElement('div');
+    fly.className = 'flying-heart';
+    fly.textContent = '❤️';
+    fly.style.left = (fromRect.left + fromRect.width/2 - 11) + 'px';
+    fly.style.top  = (fromRect.top  + fromRect.height/2 - 11) + 'px';
+
+    // calculate movement via CSS custom props approach: use keyframe with JS-set target
+    const dx = (toRect.left + toRect.width/2 - 11) - (fromRect.left + fromRect.width/2 - 11);
+    const dy = (toRect.top  + toRect.height/2 - 11) - (fromRect.top  + fromRect.height/2 - 11);
+
+    fly.style.setProperty('--dx', dx + 'px');
+    fly.style.setProperty('--dy', dy + 'px');
+    // override animation to move to target
+    fly.style.animation = 'none';
+    document.body.appendChild(fly);
+
+    // manually animate with requestAnimationFrame for precise targeting
+    const startTime = performance.now();
+    const duration = 620;
+    function step(now){
+      const t = Math.min((now - startTime) / duration, 1);
+      const ease = t < 0.5 ? 2*t*t : -1+(4-2*t)*t;
+      fly.style.left = (fromRect.left + fromRect.width/2 - 11 + dx * ease) + 'px';
+      fly.style.top  = (fromRect.top  + fromRect.height/2 - 11 + dy * ease) + 'px';
+      fly.style.opacity = t < 0.8 ? '1' : (1 - (t - 0.8) / 0.2) + '';
+      fly.style.transform = `scale(${1.3 - 0.9 * ease})`;
+      if(t < 1){ requestAnimationFrame(step); }
+      else { fly.remove(); onArrive(); }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function goldenStarBurst(idx){
+    const cell = cellEls[idx];
+    const cw = cell.offsetWidth, ch = cell.offsetHeight;
+    const goldenEmojis = ['✨','💥','👋','✨'];
+    for(let i = 0; i < 8; i++){
+      const s = document.createElement('div'); s.className = 'golden-star';
+      s.textContent = goldenEmojis[Math.floor(Math.random() * goldenEmojis.length)];
+      const angle = (Math.PI * 2 / 8) * i + Math.random() * 0.4;
+      const dist = 32 + Math.random() * 24;
+      const tx = Math.round(Math.cos(angle) * dist), ty = Math.round(Math.sin(angle) * dist);
+      s.style.cssText = `left:${cw/2-8}px;top:${ch/2-8}px;font-size:${Math.max(10,cw*0.28)}px;animation-delay:${i*35}ms;`;
+      s.style.setProperty('--tx', `translate(${tx}px,${ty}px)`);
+      cell.appendChild(s); setTimeout(() => s.remove(), 750);
+    }
+  }
+  function bombFlash(idx){ flashCell(idx,'bomb-flash',600); }
+  function flashCell(idx,cls,dur){
+    const fx=document.createElement('div'); fx.className='fx-layer '+cls;
+    cellEls[idx].appendChild(fx); setTimeout(()=>fx.remove(),dur);
+  }
+
+  function hitBurst(idx){
+    const cell=cellEls[idx];
+    const fx=document.createElement('div'); fx.className='fx-layer hit-burst';
+    cell.appendChild(fx);
+    const cw=cell.offsetWidth, ch=cell.offsetHeight;
+    for(let i=0;i<5;i++){
+      const s=document.createElement('div'); s.className='star';
+      s.textContent=STARS[Math.floor(Math.random()*STARS.length)];
+      const angle=(Math.PI*2/5)*i+Math.random()*0.5;
+      const dist=28+Math.random()*20;
+      const tx=Math.round(Math.cos(angle)*dist), ty=Math.round(Math.sin(angle)*dist);
+      s.style.cssText=`left:${cw/2-8}px;top:${ch/2-8}px;font-size:${Math.max(10,cw*0.25)}px;animation-delay:${i*40}ms;`;
+      s.style.setProperty('--tx',`translate(${tx}px,${ty}px)`);
+      cell.appendChild(s); setTimeout(()=>s.remove(),650);
+    }
+    setTimeout(()=>fx.remove(),550);
+  }
+
+  function endGame(won){
+    clearInterval(tickInterval); clearTimeout(moleTimer); clearTimeout(bombTimer);
+    clearTimeout(heartTimer); clearTimeout(goldenTimer);
+    extraMoleTimers.forEach(e => clearTimeout(e.timer)); extraMoleTimers.length = 0;
+    $('timer-bar').style.transition='none'; $('timer-bar').style.width='0%';
+    if(won){
+      $('win-msg').textContent=`eindscore: ${score} pts · ${misses} mis${misses===1?'':'sen'}`;
+      buildWinPreview();
+      fadeTransition(() => showScreen('win'));
+    } else {
+      $('lose-msg').textContent=`je scoorde ${score} pts voor je levens op waren`;
+      buildLosePreview();
+      fadeTransition(() => showScreen('lose'));
+    }
+  }
+
+  function buildWinPreview(){
+    const wrap=$('win-board-wrap');
+    wrap.innerHTML='';
+    const preview=document.createElement('div');
+    
+    // De volledige onthulde foto op exact 600px grootte
+    preview.style.cssText=`position:relative;width:600px;height:600px;background:url('${randomBgImage}') center/cover no-repeat;`;
+    
+    wrap.appendChild(preview);
+  }
+
+  function buildLosePreview(){
+    const wrap=$('lose-board-wrap');
+    wrap.innerHTML='';
+    const n=gridSize;
+    const px=Math.min(260,Math.floor(280/n));
+    const actual=px*n;
+    const preview=document.createElement('div');
+    
+    // Configured game-over board to point to matching session image
+    preview.style.cssText=`position:relative;width:${actual}px;height:${actual}px;border-radius:6px;overflow:hidden;background:url('${randomBgImage}') center/cover no-repeat;`;
+    
+    const grid=document.createElement('div');
+    grid.style.cssText=`position:absolute;inset:0;display:grid;grid-template-columns:repeat(${n},1fr);grid-template-rows:repeat(${n},1fr);`;
+    for(let i=0;i<n*n;i++){
+      const c=document.createElement('div');
+      c.style.cssText=`border:0.5px solid rgba(0,0,0,0.08);position:relative;overflow:hidden;`;
+      if(!revealed[i]){
+        const m=document.createElement('div');
+        m.style.cssText=`position:absolute;inset:0;background:#2a2a2e;opacity:0.92;`;
+        c.appendChild(m);
+      }
+      grid.appendChild(c);
+    }
+    preview.appendChild(grid); wrap.appendChild(preview);
+  }
+
+  showScreen('start');
+})();
+</script>
+</body>
+</html>
